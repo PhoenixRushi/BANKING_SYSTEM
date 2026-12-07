@@ -20,7 +20,8 @@ public class FraudDetectionEventConsumer {
     * Every transaction goes through fraud check before completing
     * @param payload
     * */
-    @KafkaListener(topics =  )
+    @KafkaListener(topics = "transaction.initiated",
+            groupId = "fraud-detection-group"  )
     public void consumeTransactionInitiated(
             @Payload Map<String,Object> payload
     )
@@ -31,7 +32,7 @@ public class FraudDetectionEventConsumer {
             fraudDetectionService.checkTransaction(payload);
         }
         catch(Exception e){
-
+            log.error("Error in fraud detection: {}", e.getMessage());
         }
     }
 }

@@ -207,4 +207,19 @@ public class TransactionService {
                 .findById(transactionId)
                 .orElseThrow(()->new RuntimeException("Transaction not found:"+transactionId)));
     }
+
+    public void processCleanResult(String transactionID) {
+
+        Transaction transaction = transactionRepository.findById(transactionID)
+                .orElseThrow(() -> new RuntimeException(
+                        "Transaction not found "+transactionID
+                ));
+
+        if(transaction.getStatus() != TransactionStatus.PROCESSING){
+            log.warn("Transaction {} not PROCESSING - skipping", transactionID);
+            return;
+        }
+
+        completeTransaction(transaction);
+    }
 }
