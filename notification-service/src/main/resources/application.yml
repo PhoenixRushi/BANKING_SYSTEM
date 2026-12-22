@@ -2,26 +2,19 @@ spring:
   application:
     name: notification-service
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       group-id: notification-service-group
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
-        spring:
-          json:
-            trusted:
-              packages: "*"
-            use:
-              type:
-                headers: false
-            value:
-              default:
-                type: java.util.HashMap
+        spring.json.trusted.packages: com.banking.*
+        spring.json.use.type.headers: false
+        spring.json.value.default.type: java.util.HashMap
 
 server:
-  port: 8085
+  port: ${SERVER_PORT:8085}
 
 management:
   endpoints:
