@@ -87,6 +87,11 @@ public class PaymentService {
 
         JSONObject root = new JSONObject(rawPayload);
         String eventType = root.optString("event", "");
+        if (!"payment.captured".equals(eventType) && !"payment.failed".equals(eventType)) {
+            log.info("Ignoring unsupported Razorpay webhook event {}", eventType);
+            return;
+        }
+
         JSONObject paymentEntity = root.getJSONObject("payload")
                 .getJSONObject("payment")
                 .getJSONObject("entity");
@@ -134,8 +139,6 @@ public class PaymentService {
             event.put("reason", payment.getFailureReason());
             sendAndWait(PAYMENT_FAILED_TOPIC, payment.getId(), event);
             log.warn("Payment {} failed", payment.getId());
-        } else {
-            log.info("Ignoring unsupported Razorpay webhook event {}", eventType);
         }
     }
 
