@@ -15,13 +15,12 @@ import java.math.BigDecimal;
 @AllArgsConstructor
 @NoArgsConstructor
 public class CreateAccountRequest {
-
-    @NotBlank(message = "Account Holder name is required")
+    @NotBlank(message = "Account holder name is required")
     private String accountHolderName;
 
     @NotBlank(message = "Email is required")
-    @Email(message = "Email format is wrong")
-    private String Email;
+    @Email(message = "Email format is invalid")
+    private String email;
 
     @NotBlank(message = "Phone is required")
     private String phone;
@@ -29,7 +28,7 @@ public class CreateAccountRequest {
     @NotNull(message = "Account type is required")
     private AccountType accountType;
 
-    @NotNull(message = "Initial desposit is required")
-    @Positive(message = "Error deposit ")
+    @NotNull(message = "Initial deposit is required")
+    @Positive(message = "Initial deposit must be greater than zero")
     private BigDecimal initialDeposit;
 }
