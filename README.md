@@ -177,7 +177,7 @@ docker compose ps
 
 ### 3. Configure the services
 
-Review each service's `src/main/resources/application.yml` or `application.properties` file. Ensure the database, Kafka, Redis, service URLs, and service ports match your local environment. The sample Compose configuration starts local infrastructure only. Spring Boot services run on the host by default and use `localhost` for MySQL, Redis, and Kafka. Override `*_DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `KAFKA_BOOTSTRAP_SERVERS`, `REDIS_HOST`, and service URL environment variables when running services in containers or another environment. Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` outside source control.
+Review each service's `src/main/resources/application.yml` or `application.properties` file. Ensure the database, Kafka, Redis, service URLs, and service ports match your local environment. The sample Compose configuration starts local infrastructure only. Spring Boot services run on the host by default and use `localhost` for MySQL, Redis, and Kafka. Override `*_DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `KAFKA_BOOTSTRAP_SERVERS`, `REDIS_HOST`, and service URL environment variables when running services in containers or another environment. Set `INTERNAL_API_KEY` to the same long random secret in both Account Service and Transaction Service. Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` outside source control.
 
 ### 4. Run the microservices
 
@@ -217,7 +217,7 @@ cd api-gateway
 
 On Windows, use `mvnw.cmd spring-boot:run` instead of `./mvnw spring-boot:run`.
 
-> Start infrastructure first. Confirm the configured service ports and routes in the application configuration before sending requests through the API Gateway.
+> Start infrastructure first. Set the same `INTERNAL_API_KEY` in the Account Service and Transaction Service environments before starting them. For PowerShell, run `$env:INTERNAL_API_KEY="your-long-random-secret"` in each service terminal. Confirm service ports and routes before sending requests through the API Gateway.
 
 ### 5. Stop the infrastructure
 
@@ -244,9 +244,9 @@ The following paths are exposed by the account and transaction controllers. Use 
 | `POST` | `/api/v1/accounts` | Create an account |
 | `GET` | `/api/v1/accounts/{accountNumber}` | Retrieve account details |
 | `GET` | `/api/v1/accounts/{accountNumber}/balance` | Retrieve account balance |
-| `PUT` | `/api/v1/accounts/{accountNumber}/block` | Block an account |
-| `PUT` | `/api/v1/accounts/{accountNumber}/deduct?amount={amount}&operationId={id}` | Internal debit; operation ID is required for idempotency |
-| `PUT` | `/api/v1/accounts/{accountNumber}/credit?amount={amount}&operationId={id}` | Internal credit; operation ID is required for idempotency |
+| `PUT` | `/api/v1/accounts/{accountNumber}/block` | Internal account block operation; requires `X-Internal-API-Key` |
+| `PUT` | `/api/v1/accounts/{accountNumber}/deduct?amount={amount}&operationId={id}` | Internal debit; requires `X-Internal-API-Key` and an idempotency operation ID |
+| `PUT` | `/api/v1/accounts/{accountNumber}/credit?amount={amount}&operationId={id}` | Internal credit; requires `X-Internal-API-Key` and an idempotency operation ID |
 
 ### Transaction Service
 
@@ -283,7 +283,7 @@ Supported account types in the account service include `SAVING`, `CURRENT`, and 
 ### Initiate a transfer
 
 ```http
-POST /api/v1/transaction
+POST /api/v1/transactions
 Content-Type: application/json
 ```
 
@@ -315,11 +315,11 @@ Use Postman to test the account and transaction APIs. A useful end-to-end test s
 
 - Keep database passwords, mail credentials, payment-gateway keys, and other secrets outside source control. Use environment variables or a secret manager.
 - The values in the local Docker Compose file are development defaults only; do not reuse them in production.
-- Use HTTPS, authentication, authorization, request validation, and secure inter-service credentials before exposing services publicly.
+- Use HTTPS and user authentication/authorization before exposing the application publicly. The account debit, credit, and block endpoints require a shared `INTERNAL_API_KEY` header sent by the Transaction Service; this protects internal mutations but does not replace user authentication.
 - Balance changes now record unique operation IDs in an account ledger and use pessimistic row locks. Keep the operation IDs stable across retries.
 - Razorpay webhook requests must include a valid `X-Razorpay-Signature`; configure the webhook secret with `RAZORPAY_WEBHOOK_SECRET`.
 - The notification service currently simulates delivery by logging messages. It does not send real SMS or email.
-- Authentication/JWT authorization and service-to-service authentication are not implemented yet. Do not expose account, transaction, or payment APIs publicly until these controls are added.
+- User authentication/JWT authorization and role-based access control are not implemented yet. Do not expose account, transaction, or payment APIs publicly until these controls are added. Configure a strong `INTERNAL_API_KEY` in both services; a blank key intentionally makes internal mutation requests unavailable.
 - This demo does not implement a transactional outbox or a fully production-grade distributed saga. Add outbox/reconciliation, retries, monitoring, and integration tests before real-money use.
 - Add structured audit logs, monitoring, distributed tracing, integration tests, and failure-recovery tests for a production-oriented deployment.
 - This project is a learning/demo system. It does not connect to real bank accounts or authorize real-money transfers.
