@@ -17,7 +17,6 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @NoArgsConstructor
 public class Account {
-
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
@@ -26,11 +25,12 @@ public class Account {
     @Column(nullable = false, unique = true)
     private String accountNumber;
 
-    @Column(nullable = false, unique = true)
-    private  String accountHolderName;
+    // Different customers can have the same name.
+    @Column(nullable = false)
+    private String accountHolderName;
 
     @Column(nullable = false, unique = true)
-    private String Email;
+    private String email;
 
     @Column(nullable = false, unique = true)
     private String phone;
