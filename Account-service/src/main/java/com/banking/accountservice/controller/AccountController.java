@@ -2,93 +2,63 @@ package com.banking.accountservice.controller;
 
 import com.banking.accountservice.dto.AccountResponse;
 import com.banking.accountservice.dto.CreateAccountRequest;
-import com.banking.accountservice.entity.Account;
 import com.banking.accountservice.service.AccountService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.apache.coyote.Response;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 
 @RestController
 @RequestMapping("/api/v1/accounts")
-@Slf4j
 @RequiredArgsConstructor
+@Validated
 public class AccountController {
-
     private final AccountService accountService;
 
     @PostMapping
-    public ResponseEntity<AccountResponse> createAccount (
-            @Valid @RequestBody
-            CreateAccountRequest createAccountRequest) {
-
-        createAccountRequest.getAccountHolderName();
-        createAccountRequest.getEmail();
-        createAccountRequest.getPhone();
-        createAccountRequest.getAccountType();
-        createAccountRequest.getInitialDeposit();
-
-        return ResponseEntity.status(HttpStatus.CREATED).body(accountService.createAccount(createAccountRequest));
+    public ResponseEntity<AccountResponse> createAccount(
+            @Valid @RequestBody CreateAccountRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(accountService.createAccount(request));
     }
 
-    @GetMapping("{accountNumber}")
-    public ResponseEntity<AccountResponse> getAccount(
-            @PathVariable String accountNumber
-    )
-    {
+    @GetMapping("/{accountNumber}")
+    public ResponseEntity<AccountResponse> getAccount(@PathVariable String accountNumber) {
         return ResponseEntity.ok(accountService.getAccount(accountNumber));
     }
 
-    @GetMapping("{accountNumber}/balance")
-    public ResponseEntity<BigDecimal> getBalance(
-            @PathVariable String accountNumber
-    )
-    {
+    @GetMapping("/{accountNumber}/balance")
+    public ResponseEntity<BigDecimal> getBalance(@PathVariable String accountNumber) {
         return ResponseEntity.ok(accountService.getBalance(accountNumber));
     }
 
-    @PutMapping("{accountNumber}/block")
-    public ResponseEntity<String> blockAccount(@PathVariable String accountNumber)
-    {
+    @PutMapping("/{accountNumber}/block")
+    public ResponseEntity<Void> blockAccount(@PathVariable String accountNumber) {
         accountService.blockAccount(accountNumber);
-        return ResponseEntity.ok("Account blocked");
+        return ResponseEntity.noContent().build();
     }
 
-    /*
-    * SAGA
-    * step 1- Deduct balance
-    * called by Transaction Service when transfer is initiated
-    * */
-
-    @PutMapping("{accountNumber}/deduct")
-    public ResponseEntity<String> deductBalance(
+    @PutMapping("/{accountNumber}/deduct")
+    public ResponseEntity<Void> deductBalance(
             @PathVariable String accountNumber,
-            @RequestParam BigDecimal amount
-            )
-    {
-        accountService.deductbalance(accountNumber,amount);
-        return ResponseEntity.ok("Balance deducted");
+            @RequestParam @Positive BigDecimal amount,
+            @RequestParam @NotBlank String operationId) {
+        accountService.deductBalance(accountNumber, amount, operationId);
+        return ResponseEntity.noContent().build();
     }
 
-    /*
-    * SAGA
-    * Step 4 - Compensating transaction endpoint
-    * called by TRANSACTION SERVICE in TWO SCENARIOS
-    * 1.Fraud detected-> refund sender (undo step 1)
-    * 2.Transaction completed -> Credit receiver
-    * */
-
-    @PutMapping("{accountNumber}/credit")
-    public ResponseEntity<String> creditBalance(
+    @PutMapping("/{accountNumber}/credit")
+    public ResponseEntity<Void> creditBalance(
             @PathVariable String accountNumber,
-            @RequestParam BigDecimal amount)
-    {
-        accountService.creditBalance(accountNumber,amount);
-        return ResponseEntity.ok("BALANCE CERDITED SUCESSFULLY");
+            @RequestParam @Positive BigDecimal amount,
+            @RequestParam @NotBlank String operationId) {
+        accountService.creditBalance(accountNumber, amount, operationId);
+        return ResponseEntity.noContent().build();
     }
 }
