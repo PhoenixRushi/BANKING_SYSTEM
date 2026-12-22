@@ -1,3 +1,6 @@
+internal:
+  api-key: ${INTERNAL_API_KEY:}
+
 spring:
   application:
     name: account-service
