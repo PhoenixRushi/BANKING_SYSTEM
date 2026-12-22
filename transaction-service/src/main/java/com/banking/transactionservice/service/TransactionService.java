@@ -46,6 +46,9 @@ public class TransactionService {
         BigDecimal senderBalanceBefore =
                 accountServiceClient.getBalance(request.getSenderAccountNumber());
 
+        // Verify the destination exists before debiting the sender.
+        accountServiceClient.getBalance(request.getReceiverAccountNumber());
+
         Transaction transaction = new Transaction();
         transaction.setSenderAccountNumber(request.getSenderAccountNumber());
         transaction.setReceiverAccountNumber(request.getReceiverAccountNumber());
@@ -229,7 +232,9 @@ public class TransactionService {
 
     private void validateTransfer(TransferRequest request) {
         if (request == null || request.getSenderAccountNumber() == null
-                || request.getReceiverAccountNumber() == null) {
+                || request.getSenderAccountNumber().isBlank()
+                || request.getReceiverAccountNumber() == null
+                || request.getReceiverAccountNumber().isBlank()) {
             throw new IllegalArgumentException("Sender and receiver account numbers are required");
         }
         if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
