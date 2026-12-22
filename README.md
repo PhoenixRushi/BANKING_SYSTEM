@@ -68,7 +68,7 @@ flowchart LR
 | **Account Service** | Creates and retrieves bank accounts, returns balances, checks account status, and performs debit, credit, and account-block operations. |
 | **Transaction Service** | Initiates transfers, persists transaction state, retrieves transaction details/history, coordinates verification, and manages completion or compensation. |
 | **Fraud Detection Service** | Evaluates transactions using velocity, amount-pattern, and balance-percentage checks. |
-| **Notification Service** | Consumes notification events and sends transaction or verification alerts. |
+| **Notification Service** | Consumes events and simulates alerts in application logs; connect an SMS/email provider for actual delivery. |
 | **Payment Service** | Creates payment orders and processes payment-gateway webhook outcomes. |
 
 ## Key Features
@@ -177,7 +177,7 @@ docker compose ps
 
 ### 3. Configure the services
 
-Review each service's `src/main/resources/application.yml` or `application.properties` file. Ensure the database, Kafka, Redis, service URLs, and service ports match your local environment. The sample Compose configuration uses local development credentials; replace them with environment-based secrets for any shared or deployed environment.
+Review each service's `src/main/resources/application.yml` or `application.properties` file. Ensure the database, Kafka, Redis, service URLs, and service ports match your local environment. The sample Compose configuration starts local infrastructure only. Spring Boot services run on the host by default and use `localhost` for MySQL, Redis, and Kafka. Override `*_DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `KAFKA_BOOTSTRAP_SERVERS`, `REDIS_HOST`, and service URL environment variables when running services in containers or another environment. Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` outside source control.
 
 ### 4. Run the microservices
 
@@ -245,17 +245,17 @@ The following paths are exposed by the account and transaction controllers. Use 
 | `GET` | `/api/v1/accounts/{accountNumber}` | Retrieve account details |
 | `GET` | `/api/v1/accounts/{accountNumber}/balance` | Retrieve account balance |
 | `PUT` | `/api/v1/accounts/{accountNumber}/block` | Block an account |
-| `PUT` | `/api/v1/accounts/{accountNumber}/deduct?amount={amount}` | Deduct an amount |
-| `PUT` | `/api/v1/accounts/{accountNumber}/credit?amount={amount}` | Credit an amount |
+| `PUT` | `/api/v1/accounts/{accountNumber}/deduct?amount={amount}&operationId={id}` | Internal debit; operation ID is required for idempotency |
+| `PUT` | `/api/v1/accounts/{accountNumber}/credit?amount={amount}&operationId={id}` | Internal credit; operation ID is required for idempotency |
 
 ### Transaction Service
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/v1/transaction` | Initiate a transfer |
-| `GET` | `/api/v1/transaction/{transactionId}` | Retrieve transaction details |
-| `GET` | `/api/v1/transaction/account/{accountNumber}` | Retrieve transaction history for an account |
-| `POST` | `/api/v1/transaction/{transactionId}/verify?otp={otp}` | Verify a transaction OTP |
+| `POST` | `/api/v1/transactions` | Initiate a transfer |
+| `GET` | `/api/v1/transactions/{transactionId}` | Retrieve transaction details |
+| `GET` | `/api/v1/transactions/account/{accountNumber}` | Retrieve transaction history for an account |
+| `POST` | `/api/v1/transactions/{transactionId}/verify?otp={otp}` | Verify a transaction OTP |
 
 Payment and gateway routes depend on the corresponding service and gateway configuration.
 
@@ -316,7 +316,11 @@ Use Postman to test the account and transaction APIs. A useful end-to-end test s
 - Keep database passwords, mail credentials, payment-gateway keys, and other secrets outside source control. Use environment variables or a secret manager.
 - The values in the local Docker Compose file are development defaults only; do not reuse them in production.
 - Use HTTPS, authentication, authorization, request validation, and secure inter-service credentials before exposing services publicly.
-- Make transfer and payment operations idempotent and ensure balance updates are protected against concurrent requests before treating the application as production-ready.
+- Balance changes now record unique operation IDs in an account ledger and use pessimistic row locks. Keep the operation IDs stable across retries.
+- Razorpay webhook requests must include a valid `X-Razorpay-Signature`; configure the webhook secret with `RAZORPAY_WEBHOOK_SECRET`.
+- The notification service currently simulates delivery by logging messages. It does not send real SMS or email.
+- Authentication/JWT authorization and service-to-service authentication are not implemented yet. Do not expose account, transaction, or payment APIs publicly until these controls are added.
+- This demo does not implement a transactional outbox or a fully production-grade distributed saga. Add outbox/reconciliation, retries, monitoring, and integration tests before real-money use.
 - Add structured audit logs, monitoring, distributed tracing, integration tests, and failure-recovery tests for a production-oriented deployment.
 - This project is a learning/demo system. It does not connect to real bank accounts or authorize real-money transfers.
 
