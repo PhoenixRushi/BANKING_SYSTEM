@@ -1,50 +1,38 @@
-
 spring:
   application:
-    name:Account-service
-
+    name: account-service
   datasource:
-    url: jdbc:mysql://localhost:3306/account_db?createDatabaseIfNotExist=true
-    username: root
-    password: root
+    url: ${ACCOUNT_DB_URL:jdbc:mysql://localhost:3306/account_db?createDatabaseIfNotExist=true}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:root}
     driver-class-name: com.mysql.cj.jdbc.Driver
-
   jpa:
     hibernate:
-      ddl-auto:update
-    show: sql:true
+      ddl-auto: update
+    show-sql: ${JPA_SHOW_SQL:false}
     properties:
       hibernate:
         dialect: org.hibernate.dialect.MySQLDialect
-
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       group-id: account-service-group
       auto-offset-reset: earliest
-      key-deserializer : org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer : org.springframework.kafka.support.serializer.JsonDeserializer
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
-        spring:
-          json:
-            trusted:
-              packages: "*"
-            use:
-              type:
-                headers:false
-            value:
-              default:
-                type:java.util.HashMap
-
-  producer:
-    key-serializer: org.apache.kafka.common.serialization.StringSerializer
-    value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+        spring.json.trusted.packages: com.banking.*
+        spring.json.use.type.headers: false
+        spring.json.value.default.type: java.util.HashMap
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
 
 server:
-  port:8081
+  port: ${SERVER_PORT:8081}
 
 management:
   endpoints:
     web:
       exposure:
-        include:health,info
+        include: health,info
