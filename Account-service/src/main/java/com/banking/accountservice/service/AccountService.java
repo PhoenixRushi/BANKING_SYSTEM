@@ -28,18 +28,21 @@ public class AccountService {
     public AccountResponse createAccount(CreateAccountRequest request) {
         log.info("Creating account for: {}", request.getEmail());
 
-        if (accountRepository.existsByEmail(request.getEmail())) {
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+        String normalizedPhone = request.getPhone().trim();
+
+        if (accountRepository.existsByEmail(normalizedEmail)) {
             throw new IllegalArgumentException("An account already exists for this email");
         }
-        if (accountRepository.existsByPhone(request.getPhone())) {
+        if (accountRepository.existsByPhone(normalizedPhone)) {
             throw new IllegalArgumentException("An account already exists for this phone number");
         }
 
         Account account = new Account();
         account.setAccountHolderName(request.getAccountHolderName().trim());
         account.setAccountType(request.getAccountType());
-        account.setPhone(request.getPhone().trim());
-        account.setEmail(request.getEmail().trim().toLowerCase());
+        account.setPhone(normalizedPhone);
+        account.setEmail(normalizedEmail);
         account.setAccountNumber(generateAccountNumber());
         account.setStatus(AccountStatus.ACTIVE);
         account.setBalance(request.getInitialDeposit());
