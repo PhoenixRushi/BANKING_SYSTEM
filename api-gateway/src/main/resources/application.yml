@@ -3,15 +3,27 @@ spring:
     name: api-gateway
   data:
     redis:
-      host: redis
-      port: 6379
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
   cloud:
     gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowed-origins:
+              - ${APP_CORS_ALLOWED_ORIGIN:http://localhost:3000}
+            allowed-methods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowed-headers:
+              - "*"
+            allow-credentials: false
       routes:
-
-        # Account Service Routes
-        - id: Account-service
-          uri: http://account-service:8081
+        - id: account-service
+          uri: ${ACCOUNT_SERVICE_URL:http://localhost:8081}
           predicates:
             - Path=/api/v1/accounts/**
           filters:
@@ -20,9 +32,8 @@ spring:
                 redis-rate-limiter.replenishRate: 10
                 redis-rate-limiter.burstCapacity: 20
 
-        # Transaction Service Routes
         - id: transaction-service
-          uri: http://transaction-service:8082
+          uri: ${TRANSACTION_SERVICE_URL:http://localhost:8082}
           predicates:
             - Path=/api/v1/transactions/**
           filters:
@@ -31,9 +42,8 @@ spring:
                 redis-rate-limiter.replenishRate: 10
                 redis-rate-limiter.burstCapacity: 20
 
-        # Payment Service Routes
         - id: payment-service
-          uri: http://payment-service:8083
+          uri: ${PAYMENT_SERVICE_URL:http://localhost:8083}
           predicates:
             - Path=/api/v1/payments/**
           filters:
@@ -41,8 +51,9 @@ spring:
               args:
                 redis-rate-limiter.replenishRate: 5
                 redis-rate-limiter.burstCapacity: 10
+
 server:
-  port: 8080
+  port: ${SERVER_PORT:8080}
 
 management:
   endpoints:
