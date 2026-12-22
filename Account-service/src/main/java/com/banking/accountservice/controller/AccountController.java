@@ -3,6 +3,7 @@ package com.banking.accountservice.controller;
 import com.banking.accountservice.dto.AccountResponse;
 import com.banking.accountservice.dto.CreateAccountRequest;
 import com.banking.accountservice.service.AccountService;
+import com.banking.accountservice.security.AccountInternalApiKeyValidator;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
@@ -20,6 +21,7 @@ import java.math.BigDecimal;
 @Validated
 public class AccountController {
     private final AccountService accountService;
+    private final AccountInternalApiKeyValidator internalApiKeyValidator;
 
     @PostMapping
     public ResponseEntity<AccountResponse> createAccount(
@@ -39,7 +41,10 @@ public class AccountController {
     }
 
     @PutMapping("/{accountNumber}/block")
-    public ResponseEntity<Void> blockAccount(@PathVariable String accountNumber) {
+    public ResponseEntity<Void> blockAccount(
+            @PathVariable String accountNumber,
+            @RequestHeader(value = "X-Internal-API-Key", required = false) String internalApiKey) {
+        internalApiKeyValidator.validate(internalApiKey);
         accountService.blockAccount(accountNumber);
         return ResponseEntity.noContent().build();
     }
@@ -48,7 +53,9 @@ public class AccountController {
     public ResponseEntity<Void> deductBalance(
             @PathVariable String accountNumber,
             @RequestParam @Positive BigDecimal amount,
-            @RequestParam @NotBlank String operationId) {
+            @RequestParam @NotBlank String operationId,
+            @RequestHeader(value = "X-Internal-API-Key", required = false) String internalApiKey) {
+        internalApiKeyValidator.validate(internalApiKey);
         accountService.deductBalance(accountNumber, amount, operationId);
         return ResponseEntity.noContent().build();
     }
@@ -57,7 +64,9 @@ public class AccountController {
     public ResponseEntity<Void> creditBalance(
             @PathVariable String accountNumber,
             @RequestParam @Positive BigDecimal amount,
-            @RequestParam @NotBlank String operationId) {
+            @RequestParam @NotBlank String operationId,
+            @RequestHeader(value = "X-Internal-API-Key", required = false) String internalApiKey) {
+        internalApiKeyValidator.validate(internalApiKey);
         accountService.creditBalance(accountNumber, amount, operationId);
         return ResponseEntity.noContent().build();
     }
