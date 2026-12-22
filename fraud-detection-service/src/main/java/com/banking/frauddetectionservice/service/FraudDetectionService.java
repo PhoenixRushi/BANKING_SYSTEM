@@ -55,10 +55,10 @@ public class FraudDetectionService {
         if (result.isFraud()) {
             resultEvent.put("accountNumber", accountNumber);
             resultEvent.put("amount", amount);
-            kafkaTemplate.send(VERIFICATION_REQUIRED_TOPIC, transactionId, resultEvent);
+            sendAndWait(VERIFICATION_REQUIRED_TOPIC, transactionId, resultEvent);
             log.warn("Transaction {} requires verification: {}", transactionId, result.getReason());
         } else {
-            kafkaTemplate.send(FRAUD_CHECK_CLEAN_RESULT_TOPIC, transactionId, resultEvent);
+            sendAndWait(FRAUD_CHECK_CLEAN_RESULT_TOPIC, transactionId, resultEvent);
             log.info("Transaction {} passed fraud checks", transactionId);
         }
     }
@@ -115,6 +115,14 @@ public class FraudDetectionService {
             redisTemplate.expire(key, 60, TimeUnit.SECONDS);
         }
         return count != null && count > maxTransactionsPerMinute;
+    }
+
+    private void sendAndWait(String topic, String key, Object event) {
+        try {
+            kafkaTemplate.send(topic, key, event).get(10, TimeUnit.SECONDS);
+        } catch (Exception exception) {
+            throw new IllegalStateException("Failed to publish fraud result to " + topic, exception);
+        }
     }
 
     private String requiredString(Map<String, Object> payload, String key) {
