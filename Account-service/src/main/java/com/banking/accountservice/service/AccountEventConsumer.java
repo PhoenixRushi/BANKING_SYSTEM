@@ -1,5 +1,6 @@
 package com.banking.accountservice.service;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Payload;
@@ -10,46 +11,33 @@ import java.util.Map;
 
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class AccountEventConsumer {
+    private final AccountService accountService;
 
-    /*
-    * Consume transaction.complete event from Kafka
-    * Credits receiver account
-    * @param payload
-    * */
-    @KafkaListener(topics = "transaction.completed")
-    public void consumeTranscationComplete(
-            @Payload Map<String,Object> payload
-            )
-    {
-        try {
-            String receiverAccountNumber = (String) payload.get("receiverAccountNumber");
-            BigDecimal amount = new BigDecimal(payload.get("amount").toString());
+    @KafkaListener(topics = "transaction.completed", groupId = "account-service-group")
+    public void consumeTransactionCompleted(@Payload Map<String, Object> payload) {
+        String transactionId = requiredString(payload, "transactionId");
+        String receiverAccountNumber = requiredString(payload, "receiverAccountNumber");
+        BigDecimal amount = new BigDecimal(requiredString(payload, "amount"));
 
-            log.info("Crediting Account : {} amount : {}", receiverAccountNumber, amount);
-        } catch (Exception e) {
-            log.error("Error in consume transcation complete(crediting) : {}", e.getMessage());
-        }
+        accountService.creditBalance(receiverAccountNumber, amount,
+                "TXN:" + transactionId + ":CREDIT");
+        log.info("Receiver {} credited for transaction {}", receiverAccountNumber, transactionId);
     }
 
-    /*
-    * Consume fraud.detected event from kafka
-    * Blocks the flagged account
-    * @param payload
-    * */
-
-    @KafkaListener(topics ="fraud.detected" )
-    public void consumerFraudDetected
-            (@Payload Map<String,Object> payload)
-    {
-        try {
-            String accountNumber= (String) payload.get("accountNumber");
-            log.info("Fraud detected  - blocking account : {}", accountNumber);
-        }
-        catch (Exception e) {
-            log.error("Error blocking account : {}", e.getMessage());
-        }
+    @KafkaListener(topics = "fraud.detected", groupId = "account-service-group")
+    public void consumeFraudDetected(@Payload Map<String, Object> payload) {
+        String accountNumber = requiredString(payload, "accountNumber");
+        accountService.blockAccount(accountNumber);
+        log.warn("Fraud event processed; account {} blocked", accountNumber);
     }
 
-
+    private String requiredString(Map<String, Object> payload, String key) {
+        Object value = payload.get(key);
+        if (value == null || value.toString().isBlank()) {
+            throw new IllegalArgumentException("Missing required Kafka field: " + key);
+        }
+        return value.toString();
+    }
 }

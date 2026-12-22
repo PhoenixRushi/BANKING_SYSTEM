@@ -3,44 +3,34 @@ spring:
     name: fraud-detection-service
   data:
     redis:
-      host: redis
-      port: 6379
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       group-id: fraud-detection-group
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
-        spring:
-          json:
-            trusted:
-              packages: "*"
-            use:
-              type:
-                headers:false
-            value:
-              default:
-                type:java.util.HashMap
-
+        spring.json.trusted.packages: com.banking.*
+        spring.json.use.type.headers: false
+        spring.json.value.default.type: java.util.HashMap
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
 
-server:
-  port: 8084
-
-# Account Service URL for Feign Client (Balance Check - Pattern 3)
 account:
   service:
-    url: http://account-service:8081
+    url: ${ACCOUNT_SERVICE_URL:http://localhost:8081}
 
-# Fraud Detection Rules
 fraud:
-  max-transactions-per-minute: 5
-  suspicious-amount-multiplier: 3.0
-  max-balance-percentage: 0.90
+  max-transactions-per-minute: ${FRAUD_MAX_TRANSACTIONS_PER_MINUTE:5}
+  suspicious-amount-multiplier: ${FRAUD_SUSPICIOUS_AMOUNT_MULTIPLIER:3.0}
+  max-balance-percentage: ${FRAUD_MAX_BALANCE_PERCENTAGE:0.90}
+
+server:
+  port: ${SERVER_PORT:8084}
 
 management:
   endpoints:

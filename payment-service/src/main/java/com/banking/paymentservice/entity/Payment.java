@@ -16,12 +16,13 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @NoArgsConstructor
 public class Payment {
-
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
 
+    @Column(unique = true)
     private String razorpayOrderId;
+
     private String razorpayPaymentId;
 
     @Column(nullable = false)
@@ -45,4 +46,3 @@ public class Payment {
     @UpdateTimestamp
     private LocalDateTime updatedAt;
 }
-

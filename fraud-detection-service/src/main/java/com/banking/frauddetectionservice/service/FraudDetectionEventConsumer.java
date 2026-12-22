@@ -15,24 +15,14 @@ public class FraudDetectionEventConsumer {
 
     private final FraudDetectionService fraudDetectionService;
 
-    /*
-    * Listens to transaction.initiated topic
-    * Every transaction goes through fraud check before completing
-    * @param payload
-    * */
-    @KafkaListener(topics = "transaction.initiated",
-            groupId = "fraud-detection-group"  )
-    public void consumeTransactionInitiated(
-            @Payload Map<String,Object> payload
-    )
-    {
-        log.info("Received transaction initiated for fraud check: {}", payload.get("transactionId"));
-
-        try{
+    @KafkaListener(topics = "transaction.initiated", groupId = "fraud-detection-group")
+    public void consumeTransactionInitiated(@Payload Map<String, Object> payload) {
+        log.info("Received transaction {} for fraud screening", payload.get("transactionId"));
+        try {
             fraudDetectionService.checkTransaction(payload);
-        }
-        catch(Exception e){
-            log.error("Error in fraud detection: {}", e.getMessage());
+        } catch (RuntimeException exception) {
+            log.error("Fraud screening failed; the Kafka record will be retried", exception);
+            throw exception;
         }
     }
 }
