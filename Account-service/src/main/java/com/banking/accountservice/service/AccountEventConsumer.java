@@ -33,17 +33,6 @@ public class AccountEventConsumer {
         log.warn("Fraud event processed; account {} blocked", accountNumber);
     }
 
-    @KafkaListener(topics = "payment.completed", groupId = "account-service-payment-group")
-    public void consumePaymentCompleted(@Payload Map<String, Object> payload) {
-        String paymentId = requiredString(payload, "paymentId");
-        String accountNumber = requiredString(payload, "accountNumber");
-        BigDecimal amount = new BigDecimal(requiredString(payload, "amount"));
-
-        accountService.creditBalance(accountNumber, amount,
-                "PAYMENT:" + paymentId + ":CREDIT");
-        log.info("Account {} credited for payment {}", accountNumber, paymentId);
-    }
-
     private String requiredString(Map<String, Object> payload, String key) {
         Object value = payload.get(key);
         if (value == null || value.toString().isBlank()) {
