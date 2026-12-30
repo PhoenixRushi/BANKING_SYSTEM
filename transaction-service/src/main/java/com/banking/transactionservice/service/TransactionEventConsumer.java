@@ -5,12 +5,13 @@ import com.banking.transactionservice.entity.TransactionStatus;
 import com.banking.transactionservice.repository.TransactionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Service;
 
+import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -20,81 +21,69 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class TransactionEventConsumer {
 
+    private static final long OTP_EXPIRY_MINUTES = 5;
+    private static final String OTP_GENERATED_TOPIC = "transaction.otp.generated";
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
     private final TransactionRepository transactionRepository;
     private final TransactionService transactionService;
-    private final RedisTemplate<String, String> redisTemplate;
-    private static final long OTP_EXPIRY_MINUTES=5;
+    private final StringRedisTemplate redisTemplate;
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
-    private static final String TRANSACTION_OTP_GENERATED_TOPIC="transaction_OTP_generated";
-    /*
-    * Consume verification.required
-    * Generate OTP and ask user to verify
-    * */
-    @KafkaListener(topics = "verification_required")
-    public  void consumerVerificationRequired(
-            @Payload Map<String,Object> payload
-            )
-    {
-        try{
-            String transactionId = (String) payload.get("transactionId");
-            String accountNumber = (String) payload.get("accountNumber");
-            String reason = (String) payload.get("reason");
+    @KafkaListener(topics = "verification.required", groupId = "transaction-service-group")
+    public void consumeVerificationRequired(@Payload Map<String, Object> payload) {
+        String transactionId = requiredString(payload, "transactionId");
+        String accountNumber = requiredString(payload, "accountNumber");
+        String reason = requiredString(payload, "reason");
 
-            log.info("Verification required - transaction: {} reason: {}", transactionId, reason);
+        Transaction transaction = transactionRepository.findById(transactionId)
+                .orElseThrow(() -> new IllegalArgumentException("Transaction not found: " + transactionId));
 
-            Transaction transaction = transactionRepository.findById(transactionId).orElseThrow(
-                    ()-> new RuntimeException("Transaction not found"+transactionId)
-            );
+        if (transaction.getStatus() != TransactionStatus.PROCESSING) {
+            log.warn("Ignoring verification request for transaction {} in status {}",
+                    transactionId, transaction.getStatus());
+            return;
+        }
 
-            if(transaction.getStatus()!= TransactionStatus.PROCESSING)
-            {
-                log.warn("Transaction {} not processing yet", transactionId);
-                return;
-            }
+        String otp = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
+        String otpKey = "verification:otp:" + transactionId;
+        redisTemplate.opsForValue().set(otpKey, otp, OTP_EXPIRY_MINUTES, TimeUnit.MINUTES);
 
-            //Generate 6 digit otp
-            String otp=String.format("%06d",(int)(Math.random()*900000)*100000);
+        transaction.setStatus(TransactionStatus.PENDING_VERIFICATION);
+        transactionRepository.save(transaction);
 
-            //Store OTP in Redis - expires in 5 minutes
-            String otpKey="verification: otp"+transactionId;
-            redisTemplate.opsForValue().set(otpKey,otp,OTP_EXPIRY_MINUTES, TimeUnit.MINUTES);
+        Map<String, Object> otpEvent = new HashMap<>();
+        otpEvent.put("transactionId", transactionId);
+        otpEvent.put("accountNumber", accountNumber);
+        otpEvent.put("reason", reason);
+        otpEvent.put("otp", otp);
+        otpEvent.put("amount", transaction.getAmount());
 
-            //update Status
-            transaction.setStatus(TransactionStatus.PENDING_VERIFICATION);
+        try {
+            kafkaTemplate.send(OTP_GENERATED_TOPIC, transactionId, otpEvent)
+                    .get(10, TimeUnit.SECONDS);
+        } catch (Exception exception) {
+            redisTemplate.delete(otpKey);
+            transaction.setStatus(TransactionStatus.PROCESSING);
             transactionRepository.save(transaction);
-
-
-            log.info("OTP generated for transaction: {} expires in {} min",
-                    transactionId, OTP_EXPIRY_MINUTES);
-
-            //Notify user
-            Map<String,Object> optEvent  = new HashMap<>();
-            optEvent.put("transactionId", transactionId);
-            optEvent.put("accountNumber", accountNumber);
-            optEvent.put("reason", reason);
-            optEvent.put("otp", otp);
-            optEvent.put("amount",payload.get("amount"));
-
-            kafkaTemplate.send(TRANSACTION_OTP_GENERATED_TOPIC, transactionId, optEvent);
+            throw new IllegalStateException("Unable to publish OTP notification", exception);
         }
-        catch(Exception e){
-            log.error("Error handling verfication required: {}",e.getMessage());
 
-        }
-    }
-    @KafkaListener(topics = "fraud.check.clean")
-    public void consumeFraudCheckCleanResult(
-            @Payload Map<String, Object> payload){
-
-        try{
-
-            String transactionId =  (String) payload.get("transactionId");
-            transactionService.processCleanResult(transactionId);
-        }
-        catch(Exception e){
-            log.error("Error processing fraud check result: {}", e.getMessage());
-        }
+        log.info("OTP generated for transaction {}; expires in {} minutes",
+                transactionId, OTP_EXPIRY_MINUTES);
     }
 
+    @KafkaListener(topics = "fraud.check.clean", groupId = "transaction-service-group")
+    public void consumeFraudCheckCleanResult(@Payload Map<String, Object> payload) {
+        String transactionId = requiredString(payload, "transactionId");
+        transactionService.processCleanResult(transactionId);
+    }
+
+    private String requiredString(Map<String, Object> payload, String key) {
+        Object value = payload.get(key);
+        if (value == null || value.toString().isBlank()) {
+            throw new IllegalArgumentException("Missing required Kafka field: " + key);
+        }
+        return value.toString();
+    }
 }

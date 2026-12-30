@@ -1,5 +1,6 @@
 package com.banking.paymentservice.dto;
 
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -19,6 +20,7 @@ public class CreatePaymentRequest {
 
     @NotNull(message = "Amount is required")
     @Positive(message = "Amount must be positive")
+    @Digits(integer = 13, fraction = 2, message = "Amount must have at most 2 decimal places")
     private BigDecimal amount;
 
     private String description;

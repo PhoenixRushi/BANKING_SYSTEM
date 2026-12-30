@@ -3,162 +3,163 @@ package com.banking.accountservice.service;
 import com.banking.accountservice.dto.AccountResponse;
 import com.banking.accountservice.dto.CreateAccountRequest;
 import com.banking.accountservice.entity.Account;
+import com.banking.accountservice.entity.AccountLedgerEntry;
 import com.banking.accountservice.entity.AccountStatus;
 import com.banking.accountservice.entity.AccountType;
+import com.banking.accountservice.repository.AccountLedgerRepository;
 import com.banking.accountservice.repository.AccountRepository;
-import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.security.SecureRandom;
-import java.time.LocalDateTime;
 
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class AccountService {
+    private final AccountRepository accountRepository;
+    private final AccountLedgerRepository ledgerRepository;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
-    private AccountRepository accountRepository;
-    private static SecureRandom secureRandom= new SecureRandom();
+    @Transactional
+    public AccountResponse createAccount(CreateAccountRequest request) {
+        log.info("Creating account for: {}", request.getEmail());
 
-    public AccountResponse createAccount(@Valid CreateAccountRequest createAccountRequest) {
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+        String normalizedPhone = request.getPhone().trim();
 
-        log.info("Creating account for : {}",createAccountRequest.getEmail());
-
-        if(accountRepository.existsById(createAccountRequest.getEmail())){
-
-            throw new RuntimeException("Account already exists for email :"+createAccountRequest.getEmail());
+        if (accountRepository.existsByEmail(normalizedEmail)) {
+            throw new IllegalArgumentException("An account already exists for this email");
         }
+        if (accountRepository.existsByPhone(normalizedPhone)) {
+            throw new IllegalArgumentException("An account already exists for this phone number");
+        }
+
         Account account = new Account();
-        account.setAccountHolderName(createAccountRequest.getAccountHolderName());
-        account.setEmail(createAccountRequest.getEmail());
-        account.setPhone(createAccountRequest.getPhone());
-        account.setAccountType(createAccountRequest.getAccountType());
-        account.setStatus(AccountStatus.ACTIVE);
-        account.setBalance(createAccountRequest.getInitialDeposit());
+        account.setAccountHolderName(request.getAccountHolderName().trim());
+        account.setAccountType(request.getAccountType());
+        account.setPhone(normalizedPhone);
+        account.setEmail(normalizedEmail);
         account.setAccountNumber(generateAccountNumber());
+        account.setStatus(AccountStatus.ACTIVE);
+        account.setBalance(request.getInitialDeposit());
         account.setDailytransactionLimit(
-                createAccountRequest.getAccountType()== AccountType.SAVING
-                ? new BigDecimal("1000000")
-                : new BigDecimal("500000")
+                request.getAccountType() == AccountType.SAVING
+                        ? new BigDecimal("1000000.00")
+                        : new BigDecimal("500000.00")
         );
-//        account.setCreatedDate(LocalDateTime.now());
 
-        Account savedAccount=accountRepository.save(account);
-        log.info("Saved account for : {}",savedAccount.getAccountNumber());
-
+        Account savedAccount = accountRepository.save(account);
+        log.info("Account created: {}", savedAccount.getAccountNumber());
         return mapToResponse(savedAccount);
     }
 
-    /*
-    * Get account by account number
-    * @param accountNumber
-    * @return
-    * */
+    @Transactional(readOnly = true)
     public AccountResponse getAccount(String accountNumber) {
-        Account account=accountRepository.findByAccountNumber(accountNumber)
-                .orElseThrow(()->new RuntimeException("Account not found"));
-        AccountResponse accountResponse=mapToResponse(account);
-
-        return accountResponse;
+        return mapToResponse(accountRepository.findByAccountNumber(accountNumber)
+                .orElseThrow(() -> new IllegalArgumentException("Account not found")));
     }
 
-
-    /*
-    * Get account balance
-    * @param accountNumber
-    * @return
-    *  */
+    @Transactional(readOnly = true)
     public BigDecimal getBalance(String accountNumber) {
-        Account account=accountRepository.findByAccountNumber(accountNumber)
-                .orElseThrow(()->new RuntimeException("Account not found"));
-
-        return account.getBalance();
+        return accountRepository.findByAccountNumber(accountNumber)
+                .orElseThrow(() -> new IllegalArgumentException("Account not found"))
+                .getBalance();
     }
 
-    /*
-    * Block account -called by Fraud detection Service via Kafka
-    * @param account Number
-    * */
+    @Transactional
     public void blockAccount(String accountNumber) {
-
-        log.info("Blocking account for : {}",accountNumber);
-        Account account=accountRepository.findByAccountNumber(accountNumber)
-                .orElseThrow(()->new RuntimeException("Account not found"));
+        Account account = accountRepository.findByAccountNumberForUpdate(accountNumber)
+                .orElseThrow(() -> new IllegalArgumentException("Account not found"));
         account.setStatus(AccountStatus.BLOCKED);
-        accountRepository.save(account);
-        log.info("Account blocked for : {}",accountNumber);
+        log.info("Account blocked: {}", accountNumber);
     }
 
-    /*
-    * Deduct balance from sender account
-    * called by Transaction Service
-    * @param accountNumber
-    * @param amount*/
-    public void deductbalance(String accountNumber, BigDecimal amount) {
-        log.info("Deducting balance {} account for : {}",amount,accountNumber);
+    /**
+     * Stable operation IDs are supplied by the transaction service, e.g.
+     * TXN:<transactionId>:DEBIT. Retrying the same operation won't debit twice.
+     */
+    @Transactional
+    public void deductBalance(String accountNumber, BigDecimal amount, String operationId) {
+        validateBalanceOperation(amount, operationId);
+        Account account = accountRepository.findByAccountNumberForUpdate(accountNumber)
+                .orElseThrow(() -> new IllegalArgumentException("Account not found"));
 
-        Account account=accountRepository.findByAccountNumber(accountNumber)
-                .orElseThrow(()->new RuntimeException("Account not found"));
-
-        if(account.getStatus()!=AccountStatus.ACTIVE){
-            throw new RuntimeException("Account status is not ACTIVE");
+        if (ledgerRepository.existsByOperationId(operationId)) {
+            return;
         }
-
-        if(account.getBalance().subtract(amount).compareTo(amount)<=0){
-            throw new RuntimeException("Insufficient funds for account balance");
+        if (account.getStatus() != AccountStatus.ACTIVE) {
+            throw new IllegalStateException("Account is not active");
+        }
+        if (account.getBalance().compareTo(amount) < 0) {
+            throw new IllegalStateException("Insufficient account balance");
         }
 
         account.setBalance(account.getBalance().subtract(amount));
-        accountRepository.save(account);
-
-        log.info("Balance {} account for : {} updated ",amount,accountNumber);
+        saveLedgerEntry(operationId, accountNumber, "DEBIT", amount);
     }
 
-    public void creditBalance(String accountNumber, BigDecimal amount) {
+    /**
+     * Stable operation IDs prevent a duplicate Kafka event or retry from
+     * crediting the same account more than once.
+     */
+    @Transactional
+    public void creditBalance(String accountNumber, BigDecimal amount, String operationId) {
+        validateBalanceOperation(amount, operationId);
+        Account account = accountRepository.findByAccountNumberForUpdate(accountNumber)
+                .orElseThrow(() -> new IllegalArgumentException("Account not found"));
 
-        log.info("Credit balance {} account for : {}",amount,accountNumber);
-
-        Account account=accountRepository.findByAccountNumber(accountNumber)
-                .orElseThrow(()->new RuntimeException("Account not found"));
+        if (ledgerRepository.existsByOperationId(operationId)) {
+            return;
+        }
 
         account.setBalance(account.getBalance().add(amount));
-        accountRepository.save(account);
-
-        log.info("Credit balance {} account for : {} updated ",amount,accountNumber);
+        saveLedgerEntry(operationId, accountNumber, "CREDIT", amount);
     }
 
+    private void saveLedgerEntry(String operationId, String accountNumber,
+                                 String operationType, BigDecimal amount) {
+        AccountLedgerEntry entry = new AccountLedgerEntry();
+        entry.setOperationId(operationId);
+        entry.setAccountNumber(accountNumber);
+        entry.setOperationType(operationType);
+        entry.setAmount(amount);
+        ledgerRepository.save(entry);
+    }
 
+    private void validateBalanceOperation(BigDecimal amount, String operationId) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Amount must be greater than zero");
+        }
+        if (operationId == null || operationId.isBlank()) {
+            throw new IllegalArgumentException("Operation ID is required for idempotency");
+        }
+    }
 
-    //Generate unique 2 digit account number
-    private String generateAccountNumber(){
+    private String generateAccountNumber() {
         String accountNumber;
-
         do {
-
-            long number = secureRandom.nextInt(1_000_000_000);
-
-            accountNumber=String.format("%012d",number);
-        }while(accountRepository.existsByAccountNumber(accountNumber));
-
+            long number = SECURE_RANDOM.nextLong(1_000_000_000_000L);
+            accountNumber = String.format("%012d", number);
+        } while (accountRepository.existsByAccountNumber(accountNumber));
         return accountNumber;
     }
 
-    private AccountResponse mapToResponse(Account account){
-
+    private AccountResponse mapToResponse(Account account) {
         AccountResponse response = new AccountResponse();
+        response.setId(account.getId());
         response.setAccountNumber(account.getAccountNumber());
         response.setAccountHolderName(account.getAccountHolderName());
         response.setEmail(account.getEmail());
         response.setPhone(account.getPhone());
         response.setAccountType(account.getAccountType());
+        response.setStatus(account.getStatus());
         response.setBalance(account.getBalance());
         response.setDailytransactionLimit(account.getDailytransactionLimit());
         response.setCreatedDate(account.getCreatedDate());
         return response;
     }
-
-
 }

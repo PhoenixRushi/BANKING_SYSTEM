@@ -5,41 +5,32 @@ import com.banking.paymentservice.dto.PaymentOrderResponse;
 import com.banking.paymentservice.service.PaymentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
-import java.util.Map;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/payments")
-@Slf4j
 @RequiredArgsConstructor
 public class PaymentController {
 
     private final PaymentService paymentService;
 
     @PostMapping("/create-order")
-    public ResponseEntity<PaymentOrderResponse> createPaymentOrder (
-            @Valid @RequestBody CreatePaymentRequest request
-            )throws Exception
-    {
-        return ResponseEntity.status(HttpStatus.CREATED).body(
-                paymentService.createPaymentOrder(request)
-        );
+    public ResponseEntity<PaymentOrderResponse> createPaymentOrder(
+            @Valid @RequestBody CreatePaymentRequest request) throws Exception {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(paymentService.createPaymentOrder(request));
     }
 
-    // Razorpay webhook endpoint
+    /**
+     * Razorpay's webhook signature is calculated from the exact raw request body.
+     */
     @PostMapping("/webhook")
-    public ResponseEntity<String> handleWebhook(
-            @RequestBody Map<String, Object> payload) {
-        log.info("Webhook received from Razorpay");
-        paymentService.handleWebhook(payload);
-        return ResponseEntity.ok("Webhook processed");
+    public ResponseEntity<Void> handleWebhook(
+            @RequestBody String rawPayload,
+            @RequestHeader("X-Razorpay-Signature") String signature) {
+        paymentService.handleWebhook(rawPayload, signature);
+        return ResponseEntity.ok().build();
     }
 }
